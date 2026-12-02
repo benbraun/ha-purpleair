@@ -1,208 +1,121 @@
-"""Data update coordinator for PurpleAir v1+ API implementations."""
+"""Poll the station using the credentials belonging to its config entry."""
 
-from __future__ import annotations
-
-from collections.abc import Callable
-from datetime import datetime
 import logging
-from typing import TYPE_CHECKING, Any, Protocol
+from datetime import UTC, datetime, timedelta
 
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-import homeassistant.util.dt as dt_util
+from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
-from .purple_air_api.v1.exceptions import PurpleAirApiDataError, PurpleAirServerApiError
-from .purple_air_api.v1.model import NormalizedApiData
-
-if TYPE_CHECKING:
-    from aiohttp import ClientSession
-
-    from homeassistant.config_entries import ConfigEntry
-
-    from .model import PurpleAirDomainData
-    from .purple_air_api.v1.model import DeviceReading
-
-_LOGGER = logging.getLogger(__name__)
+from .api import (
+    DEVICE_FIELDS,
+    READING_FIELDS,
+    InvalidAuth,
+    PurpleAirError,
+    RateLimited,
+    fetch_station,
+)
+from .aqi import RollingHour, aqi, number
+from .const import DOMAIN, MAX_AGE, POLL_INTERVAL
 
 
-class ApiProtocol(Protocol):
-    """Define the protocol all API implementations must implement."""
+class PurpleAirCoordinator(DataUpdateCoordinator[dict]):
+    """Share one poll across a station's entities."""
 
-    def get_sensor_count(self) -> int:
-        """Get registered sensor count from the API."""
-        ...  # pylint: disable=unnecessary-ellipsis
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        super().__init__(
+            hass,
+            logging.getLogger(__name__),
+            config_entry=entry,
+            name=DOMAIN,
+            update_interval=POLL_INTERVAL,
+        )
+        self.station_id = str(entry.data["pa_sensor_id"])
+        self.history = RollingHour()
+        self.metadata_due: datetime | None = None
 
-    def register_sensor(
-        self, pa_sensor_id: str, name: str, hidden: bool, read_key: str | None = None
-    ) -> None:
-        """Register a sensor with the API."""
-
-    def unregister_sensor(self, pa_sensor_id: str) -> None:
-        """Unregister a sensor from the API."""
-
-    async def async_update(
-        self, do_device_update: bool
-    ) -> dict[str, NormalizedApiData]:
-        """Update method for the Data Update Coordinator to call."""
-        ...  # pylint: disable=unnecessary-ellipsis
-
-
-class PurpleAirDataUpdateCoordinator(
-    DataUpdateCoordinator[dict[str, NormalizedApiData]]
-):
-    """Manage coordination between the API and DataUpdateCoordinator."""
-
-    api: ApiProtocol | None
-    _last_device_refresh: datetime | None
-
-    def __init__(
-        self,
-        api_factory: Callable[[ClientSession, str], ApiProtocol],
-        *args: Any,
-        **kwargs: Any,
-    ) -> None:
-        """Create a new PurpleAirDataUpdateCoordinator.
-
-        The "update_method" keyword argument will be ignored as this will call the
-        api.async_update method directly.
-        """
-
-        super().__init__(*args, **kwargs)
-
-        self.data: dict[str, NormalizedApiData] = {}
-        self.api = None
-        self._api_factory = api_factory
-        self._last_device_refresh = None
-
-    def register_sensor(
-        self,
-        api_key: str,
-        pa_sensor_id: str,
-        name: str,
-        hidden: bool,
-        read_key: str | None = None,
-    ) -> None:
-        """Register the sensor with the coordinator and underlying API."""
-
-        if not self.api:
-            session = async_get_clientsession(self.hass)
-            self.api = self._api_factory(session, api_key)
-
-        self.api.register_sensor(pa_sensor_id, name, hidden, read_key)
-
-        # clear the last device update so we fetch device data next refresh!
-        self._last_device_refresh = None
-
-        # request an update if we've had enough sensors register during startup or
-        # we're adding a new one
-        if self.get_sensor_count() >= self._domain_data.expected_entries_v1:
-            self._domain_data.expected_entries_v1 = 0
-            self.hass.async_create_background_task(
-                self._async_refresh(
-                    True,  # log_failures
-                    False,  # raise_on_auth_failed
-                    False,  # scheduled
-                ),
-                "purpleair custom: coordinator._async_refresh",
-            )
-
-    def unregister_sensor(self, pa_sensor_id: str) -> None:
-        """Unregister the sensor from the coordinator and underlying API."""
-
-        if self.api:
-            self.api.unregister_sensor(pa_sensor_id)
-
-        if self.get_sensor_count() == 0:
-            self.api = None
-
-    def get_sensor_count(self) -> int:
-        """Get the registered sensor count from the underlying API."""
-
-        return self.api.get_sensor_count() if self.api else 0
-
-    async def _async_update_data(self) -> dict[str, NormalizedApiData]:
-        if not self.api:
-            return {}
-
+    async def _async_update_data(self) -> dict:
+        entry = self.config_entry
+        assert entry is not None
+        now = dt_util.utcnow()
+        refresh_device = self.metadata_due is None or self.metadata_due <= now
+        fields = READING_FIELDS + DEVICE_FIELDS if refresh_device else READING_FIELDS
         try:
-            data = await self.api.async_update(self.should_update_devices)
-        except (PurpleAirApiDataError, PurpleAirServerApiError) as err:
+            station = await fetch_station(
+                async_get_clientsession(self.hass),
+                self.station_id,
+                entry.data["api_key"],
+                entry.data.get("key"),
+                fields,
+            )
+        except InvalidAuth as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
+        except RateLimited as err:
+            raise UpdateFailed(
+                str(err), retry_after=max(POLL_INTERVAL.total_seconds(), err.delay or 0)
+            ) from err
+        except PurpleAirError as err:
             raise UpdateFailed(str(err)) from err
 
-        if [s["device"] for s in data.values() if s["device"]]:
-            self._last_device_refresh = dt_util.utcnow()
+        values = {field: number(station.get(field)) for field in READING_FIELDS}
+        epoch = values.pop("last_seen")
+        seen = None
+        if epoch is not None and 0 < epoch <= now.timestamp() + 60:
+            seen = datetime.fromtimestamp(epoch, UTC)
+        if (
+            seen
+            and self.data
+            and (previous := self.data.get("last_seen"))
+            and seen < previous
+        ):
+            raise UpdateFailed("PurpleAir returned an older observation")
 
-            devices: dict[str, DeviceReading] = {}
-            for pa_sensor_id, api_data in data.items():
-                if device_data := api_data["device"]:
-                    devices[pa_sensor_id] = device_data
-
-            self.hass.async_create_background_task(
-                self._async_update_devices(devices),
-                "purpleair custom: coordinator._async_update_devices",
-            )
-
-        return data
-
-    @property
-    def should_update_devices(self) -> bool:
-        """Indicate if this update should include device data."""
-
-        if not self._last_device_refresh:
-            return True
-
-        diff = dt_util.utcnow() - self._last_device_refresh
-        return diff.days >= 1
-
-    @property
-    def _domain_data(self) -> PurpleAirDomainData:
-        return self.hass.data[DOMAIN]  # type: ignore[no-any-return]
-
-    async def _async_update_devices(self, devices: dict[str, DeviceReading]) -> None:
-        _LOGGER.info("Device update! %s", devices)
-
-        config_entries = self.hass.config_entries.async_entries(DOMAIN)
-
-        def find_entry(pa_sensor_id: str) -> ConfigEntry | None:
-            if not pa_sensor_id:
-                return None
-
-            for config_entry in config_entries:
-                if (
-                    config_entry.data.get("api_version") == 1
-                    and config_entry.data.get("pa_sensor_id") == pa_sensor_id
-                ):
-                    return config_entry
-
-            return None
-
-        registry = dr.async_get(self.hass)
-
-        for pa_sensor_id, device_data in devices.items():
-            config_entry = find_entry(pa_sensor_id)
-            if not config_entry:
-                _LOGGER.debug(
-                    "could not find matching config for pa_sensor_id: %s", pa_sensor_id
+        data = {
+            **values,
+            "last_seen": seen,
+            "raw_aqi": None,
+            "corrected_aqi": None,
+            "status": None,
+        }
+        for field in ("pm1.0_atm", "pm2.5_atm", "pm10.0_atm", "pm2.5_cf_1"):
+            if data[field] is not None and data[field] < 0:
+                data[field] = None
+        if (pm := data["pm2.5_atm"]) is not None:
+            data["raw_aqi"] = aqi(pm)
+        rh = data["humidity"]
+        if rh is not None and 0 <= rh <= 100:
+            data["humidity"] = min(100, rh + 4)
+            if (
+                seen
+                and now - seen <= MAX_AGE
+                and (cf1 := data["pm2.5_cf_1"]) is not None
+            ):
+                data["corrected_aqi"], data["status"] = self.history.update(
+                    seen, cf1, rh
                 )
-                continue
-
-            _LOGGER.debug(
-                "updating device data for pa_sensor_id: %s, config entry: %s",
-                pa_sensor_id,
-                config_entry.entry_id,
+        else:
+            data["humidity"] = None
+        if data["temperature"] is not None:
+            data["temperature"] -= 8
+        if refresh_device:
+            model = " ".join(
+                str(station[key]) for key in ("model", "hardware") if station.get(key)
             )
-
-            # async_get_or_create will also update the device all
-            # in one call, so we don't need the device itself
-            registry.async_get_or_create(
-                config_entry_id=config_entry.entry_id,
-                identifiers={(DOMAIN, pa_sensor_id)},
-                name=config_entry.title,
-                model=f"{device_data.model} {device_data.hardware}",
-                sw_version=device_data.firmware_version,
+            metadata = {}
+            if model:
+                metadata["model"] = model
+            if firmware := station.get("firmware_version"):
+                metadata["sw_version"] = str(firmware)
+            dr.async_get(self.hass).async_get_or_create(
+                config_entry_id=entry.entry_id,
+                identifiers={(DOMAIN, self.station_id)},
                 manufacturer="PurpleAir",
+                name=entry.title,
+                **metadata,
             )
-
-            _LOGGER.debug("updated device for pa_sensor_id: %s", pa_sensor_id)
+            self.metadata_due = now + timedelta(days=1)
+        return data

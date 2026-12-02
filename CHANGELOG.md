@@ -1,6 +1,13 @@
 # Releases
 
-Current release: **3.2.3**
+## 4.0.0
+
+- Supports Home Assistant Core 2026.11.1 and later. Each configured station owns its credentials, polling lifecycle and one-hour history.
+- Keeps the original config entries, device identifiers, entity unique IDs, AQI attributes and five-minute polling interval. Older entries can supply their read key through Home Assistant repairs.
+- Uses the 2024 US PM2.5 AQI scale and the extended CF=1 correction with measured relative humidity. A given concentration can now produce a different index.
+- Handles unavailable stations, missing measurements, expired credentials and rate limits. The integration no longer logs API headers, private read keys or response bodies.
+
+### Earlier upstream releases
 
 ## 3.2.3
 

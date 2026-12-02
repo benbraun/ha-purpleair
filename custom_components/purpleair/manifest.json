@@ -1,17 +1,14 @@
 {
   "domain": "purpleair",
   "name": "PurpleAir",
-  "version": "3.1.0",
-  "iot_class": "cloud_polling",
-  "config_flow": true,
-  "documentation": "https://gitlab.com/gibwar/home-assistant-purpleair/-/blob/main/README.md",
-  "issue_tracker": "https://gitlab.com/gibwar/home-assistant-purpleair/-/issues",
-  "requirements": [],
-  "ssdp": [],
-  "zeroconf": [],
-  "homekit": {},
-  "dependencies": [],
   "codeowners": [
-    "@gibwar"
-  ]
+    "@benbraun"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/benbraun/ha-purpleair",
+  "integration_type": "device",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/benbraun/ha-purpleair/issues",
+  "requirements": [],
+  "version": "4.0.0"
 }

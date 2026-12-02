@@ -11,74 +11,75 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
-    CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
     PERCENTAGE,
+    UnitOfDensity,
     UnitOfPressure,
     UnitOfTemperature,
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class PASensorDescription(SensorEntityDescription):
     """Extra properties."""
 
-    attr_name: str | None = None
+    attr_name: str
 
 
-AqiSensorDescription = PASensorDescription(
+AQI_DESCRIPTION = PASensorDescription(
     key="air_quality_index",
-    name="Air Quality Index",
+    translation_key="air_quality_index",
     icon="mdi:weather-hazy",
     device_class=SensorDeviceClass.AQI,
     state_class=SensorStateClass.MEASUREMENT,
     native_unit_of_measurement=None,
+    attr_name="corrected_aqi",
     entity_registry_enabled_default=True,
 )
 
 SIMPLE_SENSOR_DESCRIPTIONS: Final = [
     PASensorDescription(
         key="aqi_raw",
-        name="Air Quality Index (Raw)",
+        translation_key="aqi_raw",
         icon="mdi:weather-hazy",
         device_class=SensorDeviceClass.AQI,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=None,
         entity_registry_enabled_default=False,
-        attr_name="pm2_5_aqi_instant",
+        attr_name="raw_aqi",
     ),
     PASensorDescription(
         key="pm25",
-        name="PM 2.5",
+        translation_key="pm25",
         icon="mdi:blur",
         device_class=SensorDeviceClass.PM25,
         state_class=SensorStateClass.MEASUREMENT,
-        native_unit_of_measurement=CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+        native_unit_of_measurement=UnitOfDensity.MICROGRAMS_PER_CUBIC_METER,
         entity_registry_enabled_default=False,
-        attr_name="pm2_5_atm",
+        attr_name="pm2.5_atm",
     ),
     PASensorDescription(
         key="pm1",
-        name="PM 1.0",
+        translation_key="pm1",
         icon="mdi:blur",
         device_class=SensorDeviceClass.PM1,
         state_class=SensorStateClass.MEASUREMENT,
-        native_unit_of_measurement=CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+        native_unit_of_measurement=UnitOfDensity.MICROGRAMS_PER_CUBIC_METER,
         entity_registry_enabled_default=False,
-        attr_name="pm1_0_atm",
+        attr_name="pm1.0_atm",
     ),
     PASensorDescription(
         key="pm10",
-        name="PM 10.0",
+        translation_key="pm10",
         icon="mdi:blur",
         device_class=SensorDeviceClass.PM10,
         state_class=SensorStateClass.MEASUREMENT,
-        native_unit_of_measurement=CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+        native_unit_of_measurement=UnitOfDensity.MICROGRAMS_PER_CUBIC_METER,
         entity_registry_enabled_default=False,
-        attr_name="pm10_0_atm",
+        attr_name="pm10.0_atm",
     ),
     PASensorDescription(
         key="humidity",
-        name="Humidity",
+        translation_key="humidity",
         icon="mdi:water-percent",
         device_class=SensorDeviceClass.HUMIDITY,
         state_class=SensorStateClass.MEASUREMENT,
@@ -88,7 +89,7 @@ SIMPLE_SENSOR_DESCRIPTIONS: Final = [
     ),
     PASensorDescription(
         key="temp",
-        name="Temperature",
+        translation_key="temp",
         icon="mdi:thermometer",
         device_class=SensorDeviceClass.TEMPERATURE,
         state_class=SensorStateClass.MEASUREMENT,
@@ -98,7 +99,7 @@ SIMPLE_SENSOR_DESCRIPTIONS: Final = [
     ),
     PASensorDescription(
         key="pressure",
-        name="Pressure",
+        translation_key="pressure",
         icon="mdi:gauge",
         device_class=SensorDeviceClass.PRESSURE,
         state_class=SensorStateClass.MEASUREMENT,

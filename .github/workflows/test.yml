@@ -1,0 +1,20 @@
+name: Integration checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        core: ['2026.11.1', '2026.11.3', '2026.12.0b5']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: |
+          sed "s/^\(homeassistant\|pytest-homeassistant\)==.*/\1==${{ matrix.core }}/" requirements-test.txt > "$RUNNER_TEMP/requirements.txt"
+          python -m pip install -r "$RUNNER_TEMP/requirements.txt"
+      - run: ruff check . && ruff format --check .
+      - run: python -m pytest -q --timeout=60
