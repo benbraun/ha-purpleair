@@ -35,6 +35,8 @@ The source switch involves a restart and a brief gap in new readings. [Home Assi
 
 The corrected index is a rolling estimate, distinct from AirNow's official NowCast. It starts with the first usable observation after a restart. The `status` attribute reports warm-up as readings accumulate. Repeated timestamps count once. The AQI also retains the legacy `last_seen`, `adc`, `rssi` and `uptime` attributes. A failed poll or an observation over 90 minutes old makes the station's measurements unavailable. A missing measurement affects only entities that depend on it.
 
+The corrected AQI entity also reports the latest PurpleAir particle-channel `confidence` score (0–100). Its `low_confidence` attribute is true below 90 and false at 90 or above. Both attributes are null when the score is missing or invalid. The score describes the latest station report. The AQI still includes every usable sample in its rolling hour, and temperature updates independently. Single-channel models can report a fixed score of 30. [PurpleAir confidence scores](https://community.purpleair.com/t/the-confidence-score/5193)
+
 Version 4 changes AQI values for some concentrations. For example, an uncorrected PM2.5 concentration of 9.0 µg/m³ now gives a raw AQI of 50. Existing recorder history retains the old values. [EPA AQI breakpoints](https://aqs.epa.gov/aqsweb/documents/codetables/aqi_breakpoints.html) · [Extended CF=1 correction](https://doi.org/10.3390/s22249669) · [PurpleAir field definitions](https://community.purpleair.com/t/api-fields-descriptions/4652)
 
 ## Development

@@ -270,3 +270,51 @@ async def test_two_distinct_keys_require_explicit_choice(hass, aioclient_mock):
         isinstance(key, probatio.Required) and key == "api_key"
         for key in flow["data_schema"].schema
     )
+
+
+async def test_confidence_changes_without_blocking_aqi_or_temperature(
+    hass, aioclient_mock
+):
+    item = entry(hass)
+    registry = er.async_get(hass)
+    temp = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "42_temp",
+        suggested_object_id="weather_card_temperature",
+        config_entry=item,
+    )
+    respond(aioclient_mock)
+    await setup(hass, item)
+    aqi_id = "sensor.test_station_air_quality_index"
+    baseline = hass.states.get(aqi_id)
+    assert baseline.attributes["low_confidence"] is None
+    baseline_temp = hass.states.get(temp.entity_id)
+    assert baseline_temp.state not in ("unknown", STATE_UNAVAILABLE)
+
+    for value, score, low in [
+        (89, 89, True),
+        (0, 0, True),
+        (90, 90, False),
+        (100, 100, False),
+        (-1, None, None),
+        (101, None, None),
+        ("invalid", None, None),
+        (False, None, None),
+        (None, None, None),
+    ]:
+        aioclient_mock.clear_requests()
+        respond(aioclient_mock, confidence=value, temperature=45)
+        await item.runtime_data.async_refresh()
+        state = hass.states.get(aqi_id)
+        assert state.state == baseline.state
+        assert state.attributes["confidence"] == score
+        assert state.attributes["low_confidence"] is low
+        assert item.runtime_data.data["temperature"] == 37
+        assert hass.states.get(temp.entity_id).state not in (
+            baseline_temp.state,
+            "unknown",
+            STATE_UNAVAILABLE,
+        )
+        [call] = aioclient_mock.mock_calls
+        assert "confidence" in call[1].query["fields"].split(",")

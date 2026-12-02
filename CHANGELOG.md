@@ -1,5 +1,9 @@
 # Releases
 
+## 4.1.0
+
+- The existing corrected AQI sensor exposes PurpleAir’s latest particle-channel confidence score and a low-confidence flag. Both come from the regular station poll. AQI calculation and weather readings continue independently of confidence.
+
 ## 4.0.0
 
 - Supports Home Assistant Core 2026.11.1 and later. Each configured station owns its credentials, polling lifecycle and one-hour history.

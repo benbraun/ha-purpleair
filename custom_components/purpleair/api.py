@@ -8,6 +8,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout
 URL = "https://api.purpleair.com/v1/sensors"
 READING_FIELDS = (
     "last_seen",
+    "confidence",
     "humidity",
     "temperature",
     "pressure",

@@ -66,7 +66,12 @@ class PurpleAirSensor(CoordinatorEntity[PurpleAirCoordinator], SensorEntity):
         if self.entity_description.key != "air_quality_index":
             return None
         data = self.coordinator.data
+        confidence = data["confidence"]
+        if confidence is not None and not 0 <= confidence <= 100:
+            confidence = None
         return {
+            "confidence": confidence,
+            "low_confidence": confidence < 90 if confidence is not None else None,
             "last_seen": dt_util.as_local(data["last_seen"])
             if data["last_seen"]
             else None,
